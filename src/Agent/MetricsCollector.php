@@ -3,6 +3,7 @@
 namespace NightOwl\Agent;
 
 use Composer\InstalledVersions;
+use NightOwl\Support\InstalledVersionReader;
 use NightOwl\Support\SqliteFailure;
 
 /**
@@ -44,11 +45,11 @@ final class MetricsCollector
         }
 
         try {
-            if (! class_exists(InstalledVersions::class) || ! InstalledVersions::isInstalled('nightowl/agent')) {
+            if (! class_exists(InstalledVersions::class) || ! InstalledVersions::isInstalled(InstalledVersionReader::PACKAGE)) {
                 return self::$agentVersion = self::AGENT_VERSION_UNKNOWN;
             }
 
-            $version = InstalledVersions::getPrettyVersion('nightowl/agent');
+            $version = InstalledVersions::getPrettyVersion(InstalledVersionReader::PACKAGE);
             if (! is_string($version) || $version === '') {
                 return self::$agentVersion = self::AGENT_VERSION_UNKNOWN;
             }
@@ -57,7 +58,7 @@ final class MetricsCollector
             // commit — "which dev build?" is exactly the question support needs
             // answered. Tagged installs ("v1.2.14") are already exact; leave them.
             if (str_starts_with($version, 'dev-')) {
-                $ref = InstalledVersions::getReference('nightowl/agent');
+                $ref = InstalledVersions::getReference(InstalledVersionReader::PACKAGE);
                 if (is_string($ref) && $ref !== '') {
                     $version .= '@'.substr($ref, 0, 7);
                 }

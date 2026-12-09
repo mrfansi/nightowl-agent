@@ -6,8 +6,8 @@ namespace NightOwl\Tests\Support;
  * The ONE canonical Composer installed.php fixture, shared by every suite that
  * exercises InstalledVersionReader (unit reader tests, unit watcher tests, the
  * auto-restart System test). Mirrors the real Composer-generated shape: root
- * block first — whose 'name' key is a decoy occurrence of nightowl/agent — then
- * the versions map with neighbors, including nightowl/agent-simulator, a
+ * block first — whose 'name' key is a decoy occurrence of moonwatch/agent — then
+ * the versions map with neighbors, including moonwatch/agent-simulator, a
  * prefix-collision trap. Keep all suites on this builder: three hand-rolled
  * shapes would let a reader/regex change pass one suite against a fixture the
  * others don't test.
@@ -25,7 +25,7 @@ final class InstalledPhpFixture
         return <<<PHP
 <?php return array(
     'root' => array(
-        'name' => 'nightowl/agent',
+        'name' => 'moonwatch/agent',
         'pretty_version' => 'dev-root',
         'reference' => 'rootref0000000000000000000000000000000000',
         'dev' => true,
@@ -40,7 +40,7 @@ final class InstalledPhpFixture
             'aliases' => array(),
             'dev_requirement' => false,
         ),
-        'nightowl/agent' => array(
+        'moonwatch/agent' => array(
             'pretty_version' => '{$prettyVersion}',
             'version' => '{$prettyVersion}',
 {$refLine}            'type' => 'library',
@@ -48,12 +48,12 @@ final class InstalledPhpFixture
             'aliases' => array(),
             'dev_requirement' => false,
         ),
-        'nightowl/agent-simulator' => array(
+        'moonwatch/agent-simulator' => array(
             'pretty_version' => 'v0.9.9',
             'version' => '0.9.9.0',
             'reference' => 'simref000000000000000000000000000000000000',
             'type' => 'library',
-            'install_path' => __DIR__ . '/../nightowl/agent-simulator',
+            'install_path' => __DIR__ . '/../moonwatch/agent-simulator',
             'aliases' => array(),
             'dev_requirement' => true,
         ),

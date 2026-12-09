@@ -56,12 +56,12 @@ class InstalledVersionReaderTest extends TestCase
 
     public function test_root_block_decoy_alone_does_not_match(): void
     {
-        // The ONLY occurrence of nightowl/agent is the root block's
-        // 'name' => 'nightowl/agent' line — key followed by a comma, not =>.
+        // The ONLY occurrence of moonwatch/agent is the root block's
+        // 'name' => 'moonwatch/agent' line — key followed by a comma, not =>.
         $reader = $this->writeFixture(<<<'PHP'
 <?php return array(
     'root' => array(
-        'name' => 'nightowl/agent',
+        'name' => 'moonwatch/agent',
         'pretty_version' => 'dev-root',
         'reference' => 'rootref0000000000000000000000000000000000',
     ),
@@ -80,12 +80,12 @@ PHP);
 
     public function test_simulator_package_does_not_prefix_collide(): void
     {
-        // nightowl/agent absent, but nightowl/agent-simulator present — the
+        // moonwatch/agent absent, but moonwatch/agent-simulator present — the
         // reader must not return the simulator's version.
         $reader = $this->writeFixture(<<<'PHP'
 <?php return array(
     'versions' => array(
-        'nightowl/agent-simulator' => array(
+        'moonwatch/agent-simulator' => array(
             'pretty_version' => 'v0.9.9',
             'reference' => 'simref000000000000000000000000000000000000',
             'aliases' => array(),
@@ -107,7 +107,7 @@ PHP);
     public function test_truncated_block_without_pretty_version_returns_null(): void
     {
         // Simulates a partial write cut off before pretty_version.
-        $reader = $this->writeFixture("<?php return array(\n    'versions' => array(\n        'nightowl/agent' => array(\n");
+        $reader = $this->writeFixture("<?php return array(\n    'versions' => array(\n        'moonwatch/agent' => array(\n");
 
         $this->assertNull($reader->read());
     }

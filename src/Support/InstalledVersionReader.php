@@ -5,7 +5,7 @@ namespace NightOwl\Support;
 use Composer\InstalledVersions;
 
 /**
- * Reads the CURRENTLY INSTALLED nightowl/agent version straight off disk.
+ * Reads the CURRENTLY INSTALLED agent package (self::PACKAGE) version straight off disk.
  *
  * This exists because every in-process version source is frozen at boot:
  * Composer\InstalledVersions caches vendor/composer/installed.php in a static
@@ -32,6 +32,9 @@ use Composer\InstalledVersions;
  */
 final class InstalledVersionReader
 {
+    /** Composer name of this package (Moonwatch fork of nightowl/agent). */
+    public const PACKAGE = 'moonwatch/agent';
+
     public function __construct(private readonly string $installedPhpPath)
     {
     }
@@ -52,9 +55,9 @@ final class InstalledVersionReader
      *
      * Reference may be absent (path-repo installs) — the tuple is then
      * "version#", still comparable. The regex requires the exact quoted key
-     * 'nightowl/agent' followed by => so it can match neither the root block's
-     * `'name' => 'nightowl/agent',` line (key followed by a comma there) nor
-     * the 'nightowl/agent-simulator' package (closing quote breaks the prefix).
+     * self::PACKAGE followed by => so it can match neither the root block's
+     * `'name' => '<package>',` line (key followed by a comma there) nor
+     * a '<package>-simulator' package (closing quote breaks the prefix).
      * The capture stops at the first ')' — inside the package block that is
      * `'aliases' => array()`, which Composer writes AFTER pretty_version and
      * reference, so both keys are always inside the capture; if Composer ever
@@ -72,7 +75,7 @@ final class InstalledVersionReader
                 return null;
             }
 
-            if (! preg_match("/'nightowl\\/agent'\\s*=>\\s*array\\s*\\(([^)]*)/", $contents, $block)) {
+            if (! preg_match("/'".preg_quote(self::PACKAGE, '/')."'\\s*=>\\s*array\\s*\\(([^)]*)/", $contents, $block)) {
                 return null;
             }
 

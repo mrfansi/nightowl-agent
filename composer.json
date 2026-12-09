@@ -1,5 +1,5 @@
 {
-    "name": "nightowl/agent",
+    "name": "moonwatch/agent",
     "description": "NightOwl monitoring agent — collects telemetry from laravel/nightwatch and writes to PostgreSQL",
     "keywords": ["laravel", "monitoring", "nightwatch", "telemetry", "agent"],
     "license": "MIT",
