@@ -282,11 +282,8 @@ class AlertNotifierTest extends TestCase
     // ─── Slack Notification Preview ──────────────────────────────────
 
     /**
-     * A Slack payload that carries only attachments[].blocks gives Slack
-     * nothing to extract for push/desktop notifications, which then render as
-     * "[no preview available]" (reported by a customer, Aug 2026). Mobile
-     * notifications use the top-level `text` field exclusively, so both it and
-     * the attachment `fallback` must carry a plain-text summary.
+     * Slack push/desktop notifications use the top-level `text` field only, so
+     * it must carry a plain-text summary next to the Nightwatch-style blocks.
      */
     public function testSlackPayloadCarriesNotificationFallbackText(): void
     {
@@ -298,14 +295,8 @@ class AlertNotifierTest extends TestCase
             'issue_id' => 42,
         ]);
 
-        $this->assertArrayHasKey('text', $payload);
-        $this->assertNotSame('', $payload['text']);
-        $this->assertSame($payload['text'], $payload['attachments'][0]['fallback']);
-
-        $this->assertStringContainsString('New Issue', $payload['text']);
-        $this->assertStringContainsString('TestApp', $payload['text']);
-        $this->assertStringContainsString('RuntimeException', $payload['text']);
-        $this->assertStringContainsString('Something went wrong', $payload['text']);
+        $this->assertArrayNotHasKey('attachments', $payload);
+        $this->assertSame(':warning: Exception #42 detected in TestApp · RuntimeException', $payload['text']);
     }
 
     public function testSlackNotificationTextIsSingleLineAndBounded(): void

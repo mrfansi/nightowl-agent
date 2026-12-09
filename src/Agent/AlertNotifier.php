@@ -682,10 +682,8 @@ final class AlertNotifier
      * extract, so notifications render as "[no preview available]" — mobile
      * notifications use the top-level `text` field exclusively.
      */
-    private function slackNotificationText(array $style, string $appName, string $name, string $message): string
+    private static function slackNotificationText(string $summary): string
     {
-        $parts = array_values(array_filter([$style['label'], $appName, $name, $message], static fn ($part) => $part !== '' && $part !== null));
-        $summary = $style['emoji'].' '.implode(" \xC2\xB7 ", $parts);
         $summary = trim((string) preg_replace('/\s+/u', ' ', $summary));
 
         if (mb_strlen($summary) > 250) {
@@ -730,137 +728,97 @@ final class AlertNotifier
     }
 
     /**
-     * Build the Slack incoming-webhook payload for an issue group.
+     * Build the Slack incoming-webhook payload for an issue group, in Laravel Nightwatch's layout:
+     * one mrkdwn section ("Exception #N detected in <app>", class, message, file, facts) and a
+     * "View Issue" button. (Moonwatch patch: patches/nightowl-agent-slack-nightwatch-format.patch)
      *
      * @param  array<string, mixed>  $group
      * @return array<string, mixed>
      */
     private function buildSlackPayload(string $appName, string $prefix, array $group, string $issueType = 'exception'): array
     {
-        $name = $this->issueName($group);
-        $message = $this->issueMessage($group);
-        $occurrences = (int) ($group['count'] ?? 0);
-        $users = (int) ($group['users_count'] ?? count($group['users'] ?? []));
-        $subtype = $group['subtype'] ?? null;
-        $issueId = $group['issue_id'] ?? null;
-        $handled = $group['handled'] ?? null;
         $isException = $issueType === 'exception';
+        $reopened = $this->headerStyle($prefix, $issueType)['event'] === 'issue.reopened';
+        $issueId = $group['issue_id'] ?? null;
+        $kind = $isException ? 'Exception' : 'Performance issue';
+        $ref = $issueId !== null ? " #{$issueId}" : '';
+        $headline = $reopened
+            ? "\u{21BB} {$kind}{$ref} reopened in {$appName}"
+            : ":warning: {$kind}{$ref} detected in {$appName}";
 
-        $style = $this->headerStyle($prefix, $issueType);
-        $headerEmoji = $style['emoji'];
-        $headerLabel = $style['label'];
-
-        $blocks = [];
-
-        $blocks[] = [
-            'type' => 'section',
-            'text' => [
-                'type' => 'mrkdwn',
-                'text' => "{$headerEmoji}  *{$headerLabel}*  \xC2\xB7  {$appName}",
-            ],
-        ];
-
-        $detail = "*{$name}*";
-        if ($message !== '') {
-            $detail .= "\n{$message}";
-        }
-        $blocks[] = [
-            'type' => 'section',
-            'text' => ['type' => 'mrkdwn', 'text' => $detail],
-        ];
-
-        $fields = [];
-        if ($issueId !== null) {
-            $fields[] = ['type' => 'mrkdwn', 'text' => "*Issue*\n#{$issueId}"];
-        }
+        $lines = [self::slackEscape($headline), '*'.self::slackEscape($this->issueName($group)).'*', ''];
         if ($isException) {
-            $statusText = ($handled === true) ? 'Handled' : 'Unhandled';
-            $fields[] = ['type' => 'mrkdwn', 'text' => "*Status*\n{$statusText}"];
-            if (! empty($group['environment'])) {
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*Environment*\n{$group['environment']}"];
+            $message = (string) ($group['message'] ?? '');
+            if (mb_strlen($message) > 1500) {
+                $message = mb_substr($message, 0, 1500).'...';
+            }
+            if ($message !== '') {
+                $lines[] = self::slackEscape($message);
             }
             if (! empty($group['location'])) {
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*Location*\n`{$group['location']}`"];
+                $lines[] = 'File: *'.self::slackEscape((string) $group['location']).'*';
             }
-            if (! empty($group['laravel_version'])) {
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*Laravel*\n{$group['laravel_version']}"];
-            }
-            if (! empty($group['php_version'])) {
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*PHP*\n{$group['php_version']}"];
-            }
+            $lines[] = '';
+            $facts = [
+                'Laravel Version' => $group['laravel_version'] ?? null,
+                'PHP Version' => $group['php_version'] ?? null,
+            ];
         } else {
-            $subtypeLabel = EmailTemplate::subtypeLabel($subtype);
-            $fields[] = ['type' => 'mrkdwn', 'text' => "*{$subtypeLabel}*\n`{$name}`"];
             $duration = $group['duration_ms'] ?? null;
             $threshold = $group['threshold_ms'] ?? null;
-            if ($duration !== null) {
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*Duration*\n{$duration}ms"];
-            }
-            if ($threshold !== null) {
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*Threshold*\n{$threshold}ms"];
-            }
-            if ($duration !== null && $threshold !== null && $duration > $threshold) {
-                $over = $duration - $threshold;
-                $fields[] = ['type' => 'mrkdwn', 'text' => "*Over by*\n{$over}ms"];
-            }
-        }
-        $fields[] = ['type' => 'mrkdwn', 'text' => "*Occurrences*\n{$occurrences}"];
-        $fields[] = ['type' => 'mrkdwn', 'text' => "*Users Affected*\n{$users}"];
-
-        $blocks[] = [
-            'type' => 'section',
-            'fields' => array_slice($fields, 0, 10),
-        ];
-
-        // First/Last seen
-        $contextElements = [];
-        if (! empty($group['first_seen_at'])) {
-            $contextElements[] = ['type' => 'mrkdwn', 'text' => "First seen: {$group['first_seen_at']}"];
-        }
-        if (! empty($group['last_seen_at'])) {
-            $contextElements[] = ['type' => 'mrkdwn', 'text' => "Last seen: {$group['last_seen_at']}"];
-        }
-        if (! empty($contextElements)) {
-            $blocks[] = ['type' => 'context', 'elements' => $contextElements];
-        }
-
-        $viewUrl = $this->buildViewUrl($issueId);
-        if ($viewUrl !== null) {
-            $blocks[] = [
-                'type' => 'actions',
-                'elements' => [
-                    [
-                        'type' => 'button',
-                        'text' => ['type' => 'plain_text', 'text' => 'View issue'],
-                        'url' => $viewUrl,
-                        'style' => 'primary',
-                    ],
-                ],
+            $facts = [
+                'Type' => EmailTemplate::subtypeLabel($group['subtype'] ?? null),
+                'Duration' => $duration !== null ? self::slackDuration((int) $duration) : null,
+                'Threshold' => $threshold !== null ? self::slackDuration((int) $threshold) : null,
             ];
         }
-
-        $blocks[] = [
-            'type' => 'context',
-            'elements' => [['type' => 'mrkdwn', 'text' => 'NightOwl']],
+        $facts += [
+            'Application' => $appName,
+            'Environment' => $group['environment'] ?? null,
+            'First Seen' => self::slackTime($group['first_seen_at'] ?? null),
+            'Last Seen' => self::slackTime($group['last_seen_at'] ?? null),
         ];
+        foreach ($facts as $label => $value) {
+            if ($value !== null && $value !== '') {
+                $lines[] = "{$label}: *".self::slackEscape((string) $value).'*';
+            }
+        }
 
-        $attachmentColor = $style['color_hex'];
-        $notificationText = $this->slackNotificationText($style, $appName, $name, $message);
+        $blocks = [['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => mb_substr(implode("\n", $lines), 0, 3000)]]];
+        $viewUrl = $this->buildViewUrl($issueId);
+        if ($viewUrl !== null) {
+            $blocks[] = ['type' => 'actions', 'elements' => [[
+                'type' => 'button',
+                'text' => ['type' => 'plain_text', 'text' => 'View Issue'],
+                'url' => $viewUrl,
+            ]]];
+        }
 
-        $payload = [
-            'username' => 'NightOwl',
-            'icon_url' => $this->logoUrl(),
-            'text' => $notificationText,
-            'attachments' => [
-                [
-                    'color' => $attachmentColor,
-                    'fallback' => $notificationText,
-                    'blocks' => $blocks,
-                ],
-            ],
+        return [
+            'text' => self::slackNotificationText($headline.' · '.$this->issueName($group)),
+            'blocks' => $blocks,
         ];
+    }
 
-        return $payload;
+    /** Slack mrkdwn control characters (&, <, >) as entities. */
+    private static function slackEscape(string $text): string
+    {
+        return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text);
+    }
+
+    /** Stored timestamps are UTC wall-clock ("Y-m-d H:i:s"); say so, as Nightwatch does. */
+    private static function slackTime(mixed $value): ?string
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        return substr($value, 0, 19).' UTC';
+    }
+
+    private static function slackDuration(int $ms): string
+    {
+        return $ms >= 1000 ? rtrim(rtrim(number_format($ms / 1000, 2, '.', ''), '0'), '.').'s' : "{$ms}ms";
     }
 
     private function sendDiscord(array $config, string $appName, string $prefix, array $group, string $issueType = 'exception'): void
