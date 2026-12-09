@@ -4268,6 +4268,8 @@ final class RecordWriter
                     'message' => $r['message'] ?? null,
                     'count' => 0,
                     'users' => [],
+                    // Browser-reported exceptions get an issue but never an alert.
+                    'subtype' => ($r['execution_source'] ?? null) === 'browser' ? 'browser' : null,
                     'timestamps' => [],
                 ];
             }
@@ -4282,7 +4284,12 @@ final class RecordWriter
 
         $snapshot = $this->notifier->snapshotExistingIssues($this->pdo(), $issueGroups, 'exception');
         $this->syncIssuesToExceptions($issueGroups, $snapshot['reopen'] ?? []);
-        $this->notifier->queueIssueNotifications($this->appName, $issueGroups, 'exception', $snapshot);
+        $this->notifier->queueIssueNotifications(
+            $this->appName,
+            array_filter($issueGroups, static fn (array $g): bool => ($g['subtype'] ?? null) !== 'browser'),
+            'exception',
+            $snapshot,
+        );
 
         // Exception rollups — written LAST (after the issues upsert) so they don't
         // leave currentWriteTarget pointing at a rollup table: an issues-upsert
@@ -4361,11 +4368,11 @@ final class RecordWriter
 
         $upsertStmt = $this->pdo()->prepare('
             INSERT INTO nightowl_issues (
-                type, deploy, environment, status, exception_class, exception_message, group_hash,
+                type, deploy, environment, subtype, status, exception_class, exception_message, group_hash,
                 first_seen_at, last_seen_at, occurrences_count, users_count,
                 created_at, updated_at
             ) VALUES (
-                :type, :deploy, :environment, :status, :exception_class, :exception_message, :group_hash,
+                :type, :deploy, :environment, :subtype, :status, :exception_class, :exception_message, :group_hash,
                 :first_seen_at, :last_seen_at, :occurrences_count, :users_count,
                 :created_at, :updated_at
             )
@@ -4404,6 +4411,8 @@ final class RecordWriter
                 'type' => 'exception',
                 'deploy' => $group['deploy'] ?? null,
                 'environment' => $group['environment'] ?? $this->environment,
+                // Insert-only: the conflict clause leaves an existing issue's subtype alone.
+                'subtype' => $group['subtype'] ?? null,
                 'status' => 'open',
                 'exception_class' => $group['class'],
                 'exception_message' => $group['message'],
