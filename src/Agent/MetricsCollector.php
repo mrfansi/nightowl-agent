@@ -85,6 +85,13 @@ final class MetricsCollector
 
     private const PG_LATENCY_CRITICAL_MS = 2000;
 
+    // The latency value only counts while the latest successful drain is at most
+    // this old, and the warning only fires once it has stayed above
+    // PG_LATENCY_WARNING_MS, fresh, for PG_LATENCY_SUSTAIN_SECONDS.
+    private const PG_LATENCY_FRESH_SECONDS = 60;
+
+    private const PG_LATENCY_SUSTAIN_SECONDS = 300;
+
     private const DRAIN_ERROR_RATE_PCT = 10;
 
     private const DRAIN_CONTENTION_RATE_PCT = 10;
@@ -297,6 +304,10 @@ final class MetricsCollector
     private array $drainBatchWindow = [];
 
     private float $drainPgLatencyMs = 0.0;
+
+    // When the fresh latency first went above the warning threshold (null while
+    // it is stale or at or under it); PG_LATENCY_HIGH waits for it to age.
+    private ?float $pgLatencyHighSince = null;
 
     private float $drainMetricsUpdatedAt = 0.0;
 
@@ -1324,8 +1335,21 @@ final class MetricsCollector
             ];
         }
 
-        // PG_LATENCY
-        if ($this->drainPgLatencyMs > self::PG_LATENCY_CRITICAL_MS) {
+        // PG_LATENCY. drainPgLatencyMs is an EWMA that only moves when a batch
+        // drains, so on a quiet host one slow batch holds it above the threshold
+        // for minutes. Judge it only while the latest successful drain is recent.
+        // CRITICAL fires at once; HIGH needs the value to stay above the warning
+        // threshold, fresh, for PG_LATENCY_SUSTAIN_SECONDS (the timer resets as
+        // soon as the value is stale or back at or under it).
+        $pgNow = microtime(true);
+        $pgFresh = $this->lastDrainOkAt > 0.0
+            && ($pgNow - $this->lastDrainOkAt) <= self::PG_LATENCY_FRESH_SECONDS;
+        if (! $pgFresh || $this->drainPgLatencyMs <= self::PG_LATENCY_WARNING_MS) {
+            $this->pgLatencyHighSince = null;
+        } else {
+            $this->pgLatencyHighSince ??= $pgNow;
+        }
+        if ($pgFresh && $this->drainPgLatencyMs > self::PG_LATENCY_CRITICAL_MS) {
             $diagnoses[] = [
                 'code' => 'PG_LATENCY_CRITICAL',
                 'level' => 'critical',
@@ -1333,7 +1357,8 @@ final class MetricsCollector
                 'recommendation' => 'Check PostgreSQL server load, connection pool, and network latency.',
                 'value' => round($this->drainPgLatencyMs, 1),
             ];
-        } elseif ($this->drainPgLatencyMs > self::PG_LATENCY_WARNING_MS) {
+        } elseif ($this->pgLatencyHighSince !== null
+            && ($pgNow - $this->pgLatencyHighSince) >= self::PG_LATENCY_SUSTAIN_SECONDS) {
             $diagnoses[] = [
                 'code' => 'PG_LATENCY_HIGH',
                 'level' => 'warning',

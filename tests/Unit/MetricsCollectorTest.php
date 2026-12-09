@@ -2095,4 +2095,92 @@ class MetricsCollectorTest extends TestCase
 
         $this->assertArrayNotHasKey('BUFFER_REPAIRED', $this->diagnoseTwice());
     }
+
+    /** @param  float  $okAgo  seconds since the latest successful drain */
+    private function loadPgLatency(float $latencyMs, float $okAgo = 1.0): void
+    {
+        $this->loadDrainMetrics([
+            'pg_latency_ms' => $latencyMs,
+            'last_write_ok_at' => microtime(true) - $okAgo,
+        ]);
+    }
+
+    /** Pretend the fresh latency has been above the warning threshold for $seconds. */
+    private function ageLatencyTimer(float $seconds): void
+    {
+        (new \ReflectionProperty($this->collector, 'pgLatencyHighSince'))
+            ->setValue($this->collector, microtime(true) - $seconds);
+    }
+
+    public function testAStalePgLatencyValueRaisesNothing(): void
+    {
+        $this->loadPgLatency(800, okAgo: 120);
+        $this->ageLatencyTimer(1_000);
+        $diagnoses = $this->diagnoseTwice();
+        $this->assertArrayNotHasKey('PG_LATENCY_HIGH', $diagnoses);
+
+        $this->loadPgLatency(5_000, okAgo: 120);
+        $diagnoses = $this->diagnoseTwice();
+        $this->assertArrayNotHasKey('PG_LATENCY_CRITICAL', $diagnoses);
+
+        // The reported gauge is the raw value, stale or not.
+        $status = $this->collector->getFullStatus(microtime(true) - 60, false, 0, 0, 0);
+        $this->assertSame(5_000.0, (float) $status['drain']['pg_latency_ms']);
+    }
+
+    public function testAFreshLatencySpikeShorterThanTheSustainWindowStaysQuiet(): void
+    {
+        $this->loadPgLatency(800);
+        $this->assertArrayNotHasKey('PG_LATENCY_HIGH', $this->diagnoseTwice());
+
+        $this->ageLatencyTimer(299);
+        $this->assertArrayNotHasKey('PG_LATENCY_HIGH', $this->diagnoseTwice());
+    }
+
+    public function testFreshLatencyAboveTheWarningForTheSustainWindowRaisesHigh(): void
+    {
+        $this->loadPgLatency(800);
+        $this->diagnose();
+        $this->ageLatencyTimer(301);
+
+        $diagnoses = $this->diagnoseTwice();
+
+        $this->assertArrayHasKey('PG_LATENCY_HIGH', $diagnoses);
+        $this->assertSame(800.0, (float) $diagnoses['PG_LATENCY_HIGH']['value']);
+    }
+
+    public function testDroppingBackUnderTheWarningResetsTheSustainTimer(): void
+    {
+        $this->loadPgLatency(800);
+        $this->diagnose();
+        $this->ageLatencyTimer(301);
+
+        $this->loadPgLatency(300);
+        $this->diagnose();
+
+        $this->loadPgLatency(800);
+        $this->assertArrayNotHasKey('PG_LATENCY_HIGH', $this->diagnoseTwice());
+    }
+
+    public function testGoingStaleResetsTheSustainTimer(): void
+    {
+        $this->loadPgLatency(800);
+        $this->diagnose();
+        $this->ageLatencyTimer(301);
+
+        $this->loadPgLatency(800, okAgo: 120);
+        $this->diagnose();
+
+        $this->loadPgLatency(800);
+        $this->assertArrayNotHasKey('PG_LATENCY_HIGH', $this->diagnoseTwice());
+    }
+
+    public function testFreshCriticalLatencyRaisesImmediately(): void
+    {
+        $this->loadPgLatency(2_500);
+        $diagnoses = $this->diagnoseTwice();
+
+        $this->assertArrayHasKey('PG_LATENCY_CRITICAL', $diagnoses);
+        $this->assertArrayNotHasKey('PG_LATENCY_HIGH', $diagnoses);
+    }
 }
